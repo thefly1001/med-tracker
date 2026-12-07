@@ -52,6 +52,12 @@ svg text{font:13px "Atkinson Hyperlegible",system-ui,sans-serif;fill:var(--mute)
 .pill.late{background:var(--warnbg);color:var(--warn)}
 .pill.limit{background:var(--bad);color:#fff}
 .pill.reach{background:var(--yelbg);color:var(--yel)}
+.card.off{background:var(--panel);border-style:dashed}
+.card.off .name,.card.off .when,.card.off .facts{color:var(--mute)}
+.pill.out{background:var(--line);color:var(--ink)}
+.donehd{grid-column:1/-1;margin:8px 0 -4px;font-size:15px;color:var(--mute);font-weight:700}
+.sum tr.off td{color:var(--mute)}
+.sum tr.off td:first-child{box-shadow:inset 5px 0 var(--line);padding-left:14px}
 .when{font-size:17px}
 .when b{white-space:nowrap}
 .facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px;color:var(--mute)}
@@ -191,9 +197,15 @@ button.go.over{background:var(--bad);border-color:var(--bad);color:#fff}
       <button id="saveCopy">Save a backup file</button>
       <label class="chk" style="cursor:pointer"><span style="text-decoration:underline">Open a data file</span><input type="file" id="openFile" hidden></label>
     </div>
+    <div class="row" style="padding-bottom:10px">
+      <button id="csvImport">Import doses (CSV)</button><input type="file" id="csvFile" hidden>
+      <button id="csvExport">Export doses (CSV)</button>
+    </div>
+    <div id="csvBox" class="warnbox" hidden></div>
     <div id="replaceBox" class="warnbox" hidden></div>
     <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="askToggle">Ask to load a data file each time I open the page</label>
     <p class="note">Your log is saved in this browser on this device, and nothing is sent online. Each device keeps its own log, so to move doses between devices, save a backup file on one and open it on the other. On iPhone and iPad, "Save a backup file" opens the Share menu: choose <b>Save to Files</b> and pick a folder such as OneDrive. On a Mac in Safari it goes to Downloads. In Chrome or Edge on a Mac, "Choose data file" links one file, such as <b>med-tracker-data.json</b> in OneDrive: the page loads it each time you open it (one click to allow) and saves every change to it. If the file has doses this device doesn't, the page asks before changing anything.</p>
+    <p class="note">The CSV has one dose per line: medicine, then date and time, such as <b>aspirin,12/6/26 4:30 PM</b>. An optional third column holds the mg. Names are matched to your medicines even with small spelling differences, and doses already in the log are skipped.</p>
   </details>
   <p class="note" style="margin-top:18px">This page is a log to help you keep track. Always follow your prescription labels and your care team's instructions.</p>
 </div></div>
@@ -225,6 +237,9 @@ const inputVal=d=>isoLocal(d).slice(0,16);
 const short=m=>(m.name||'').split(/[-\s]/)[0];
 
 function medDoses(id){return doses.filter(d=>d.med===id)}
+function hasCount(m){return m.pills!=null&&m.pills!==''&&!isNaN(+m.pills)}
+function isOut(m){return m.active!==false&&hasCount(m)&&pillsLeft(m)<=0}
+function pillsLeft(m){if(!hasCount(m))return null;if(!m.pillsAt)return +m.pills;const t0=new Date(m.pillsAt).getTime();return +m.pills-medDoses(m.id).filter(d=>d.t>t0).length}
 function apapWindow(now,extra){const from=now-24*H;let list=doses.filter(d=>d.t>from&&d.t<=now&&d.mg>0);if(extra)list=list.concat(extra);return list}
 
 function gapH(m){return +m.max24>0?24/m.max24:(+m.everyH||0)}
@@ -253,9 +268,9 @@ function render(){
   const act=meds.filter(m=>m.active!==false).sort((a,b)=>(a.order??99)-(b.order??99));
   const st=Object.fromEntries(act.map(m=>[m.id,state(m,now)]));
   // next up
-  const sched=act.filter(m=>!m.prn&&st[m.id].next);
+  const sched=act.filter(m=>!m.prn&&st[m.id].next&&!isOut(m));
   const dueNow=sched.filter(m=>st[m.id].k==='due'||st[m.id].k==='late');
-  const upcoming=act.filter(m=>st[m.id].next&&st[m.id].next>now).sort((a,b)=>st[a.id].next-st[b.id].next);
+  const upcoming=act.filter(m=>st[m.id].next&&st[m.id].next>now&&!isOut(m)).sort((a,b)=>st[a.id].next-st[b.id].next);
   const nu=$('nextup');let nh='';
   if(dueNow.length)nh+=`<div class="dueline">Due now: <b>${dueNow.map(m=>esc(m.name)).join(', ')}</b></div>`;
   if(upcoming.length){const m=upcoming[0];nh+=`<div>Next up: <b class="nu">${esc(m.name)}</b> at <b class="nu">${esc(when(new Date(st[m.id].next)))}</b> <span>(in ${dur(st[m.id].next-now)})</span></div>`}
@@ -271,7 +286,9 @@ function render(){
   if(win.length){const o=win[0];note+=`<span>${num(o.mg)} mg drops off at ${esc(when(new Date(o.t+24*H)))}</span>`}
   $('apapNote').innerHTML=note;
   // cards
-  if(tab==='today'){$('cards').innerHTML=act.map(m=>card(m,st[m.id],now)).join('')||'<p class="note">No medicines yet. Open the Medicines tab to add one.</p>';drawTL()}
+  if(tab==='today'){const fin=meds.filter(m=>m.active===false).sort((a,b)=>(a.order??99)-(b.order??99));
+    const ord=act.filter(m=>!isOut(m)).concat(act.filter(isOut));
+    $('cards').innerHTML=(ord.map(m=>card(m,st[m.id],now)).join('')+(fin.length?'<div class="donehd">Finished</div>'+fin.map(m=>doneCard(m,now)).join(''):''))||'<p class="note">No medicines yet. Open the Medicines tab to add one.</p>';drawTL()}
   if(tab==='summary')renderSum(now,act,st);
   if(tab==='log'&&!(editDose&&editDose.ctx==='log'))renderHist();
   if(tab==='meds')renderEdit();
@@ -295,7 +312,7 @@ $('sum').addEventListener('click',e=>{const b=e.target.closest('th button[data-s
 function renderSum(now,act,st){
   const hrs=t=>((t-now)/H).toFixed(1);
   const nextOf=(m,x)=>x.next&&!(m.prn&&x.next<=now)?x.next:null;
-  const cls=(m,x)=>x.k==='late'?'late':x.k==='limit'?(x.over?'limit':'reach'):(x.k==='due'||(x.k==='ready'&&!m.prn))?'due':'';
+  const cls=(m,x)=>isOut(m)?'off':x.k==='late'?'late':x.k==='limit'?(x.over?'limit':'reach'):(x.k==='due'||(x.k==='ready'&&!m.prn))?'due':'';
   const keyOf={order:m=>m.order??99,name:m=>(m.name||'').toLowerCase(),last:m=>st[m.id].last??-Infinity,next:m=>nextOf(m,st[m.id])||now,
     since:m=>st[m.id].last!=null?now-st[m.id].last:Infinity,to:m=>nextOf(m,st[m.id])||now,n24:m=>st[m.id].in24.length,max:m=>+m.max24||0,purpose:m=>(m.purpose||'').toLowerCase()};
   const kf=keyOf[sortKey]||keyOf.order;
@@ -304,7 +321,7 @@ function renderSum(now,act,st){
   const arrow=sortDir===1?' ▲':' ▼';
   const head='<thead><tr>'+cols.map(([k,l,c])=>`<th class="${c}${sortKey===k?' on':''}"${sortKey===k?` aria-sort="${sortDir===1?'ascending':'descending'}"`:''}><button data-sort="${k}">${l}${sortKey===k?arrow:''}</button></th>`).join('')+'<th></th></tr></thead>';
   $('sum').innerHTML=head+'<tbody>'+rows.map(m=>{const x=st[m.id],p=pending[m.id],nx=nextOf(m,x);
-    return `<tr class="${cls(m,x)}"><td><b>${esc(m.name)}</b></td><td>${x.last?esc(when(new Date(x.last))):'Not taken'}</td><td>${nx?esc(when(new Date(nx))):'Any time'}</td><td class="n">${x.last?((now-x.last)/H).toFixed(1):''}</td><td class="n hrs">${nx?hrs(nx):''}</td><td class="n">${x.in24.length}</td><td class="n">${+m.max24||''}</td><td class="wrn" style="min-width:9em">${esc(m.purpose)}</td><td><button class="go ${btnCls(x)}" data-a="log" data-id="${esc(m.id)}">${tookLbl(m)}</button></td></tr>`+
+    return `<tr class="${cls(m,x)}"><td><b>${esc(m.name)}</b></td><td>${x.last?esc(when(new Date(x.last))):'Not taken'}</td><td>${nx?esc(when(new Date(nx))):'Any time'}</td><td class="n">${x.last?((now-x.last)/H).toFixed(1):''}</td><td class="n hrs">${nx?hrs(nx):''}</td><td class="n">${x.in24.length}</td><td class="n">${+m.max24||''}</td><td class="wrn" style="min-width:9em">${esc(m.purpose)}</td><td><button class="${isOut(m)?'':'go '+btnCls(x)}" data-a="log" data-id="${esc(m.id)}">${tookLbl(m)}</button></td></tr>`+
     (p?`<tr><td colspan="9" class="wrn"><div class="warnbox"><b>Please check before logging ${esc(m.name)}:</b><ul>${p.msgs.map(t=>`<li>${esc(t)}</li>`).join('')}</ul><div class="row"><button class="danger" data-a="force" data-id="${esc(m.id)}">Log anyway</button><button data-a="cancelp" data-id="${esc(m.id)}">Don't log</button></div></div></td></tr>`:'')}).join('')+'</tbody>';
   for(const b of document.querySelectorAll('#sortbar button'))b.setAttribute('aria-pressed',b.dataset.sort===sortKey&&sortDir===1?'true':'false');
 }
@@ -325,7 +342,7 @@ function card(m,s,now){
   const dots=max?`<span class="dots">${Array.from({length:Math.max(max,n)},(_,i)=>`<i class="${i<n?(i>=max?'x':'on'):''}"></i>`).join('')}</span>`:'';
   const mgDefault=defaultMg(m);
   const facts=[`${n}${max?' of '+max:''} in 24 h ${dots}`];
-  if(m.pills!=null&&m.pills!=='')facts.push(`${esc(m.pills)} pills left`);
+  if(hasCount(m)){const pl=pillsLeft(m);facts.push(`${Math.max(0,pl)} pills left`)}
   if(mgDefault>0)facts.push(`${num(mgDefault)} mg acetaminophen`);
   const g=gapH(m);facts.push(+m.myH>g?`your pace: every ${fh(m.myH)} h (minimum ${fh(g)} h)${m.prn?', as needed':''}`:`every ${fh(g)} h${m.prn?', as needed':''}`);
   const o=open[m.id], p=pending[m.id];
@@ -333,6 +350,13 @@ function card(m,s,now){
   if(o)more=`<div class="more"><div class="two"><label>Time taken<input type="datetime-local" id="t_${esc(m.id)}" value="${esc(o.t)}"></label>${(m.mg>0||m.askMg)?`<label>Acetaminophen (mg)<input type="number" inputmode="numeric" min="0" step="1" id="mg_${esc(m.id)}" value="${esc(o.mg)}"></label>`:''}</div><div class="row"><button class="go" data-a="logmore" data-id="${esc(m.id)}">Log this dose</button><button class="link" data-a="close" data-id="${esc(m.id)}">Cancel</button></div></div>`;
   let warn='';
   if(p)warn=`<div class="warnbox"><b>Please check before logging:</b><ul>${p.msgs.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><div class="row"><button class="danger" data-a="force" data-id="${esc(m.id)}">Log anyway</button><button data-a="cancelp" data-id="${esc(m.id)}">Don't log</button></div></div>`;
+  if(isOut(m))return `<div class="card off">
+  <div class="ch"><div><div class="name">${esc(m.name)}</div><div class="purpose">${esc(m.purpose)}</div></div><span class="pill out">Out of pills</span></div>
+  <div class="when">${line}</div>
+  <div class="facts"><span>0 pills left. Enter a new count to refill, or mark it finished.</span></div>
+  ${warn}
+  ${o?'':`<div class="row"><button class="go" data-a="refill" data-id="${esc(m.id)}">Refill</button><button data-a="hide" data-id="${esc(m.id)}">Mark finished</button><button data-a="log" data-id="${esc(m.id)}">${tookLbl(m)}</button></div>`}
+  ${more}</div>`;
   return `<div class="card ${s.k==='late'?'late':s.k==='limit'?(s.over?'limit':'reach'):(s.k==='due'||(s.k==='ready'&&!m.prn))?'due':''}">
   <div class="ch"><div><div class="name">${esc(m.name)}</div><div class="purpose">${esc(m.purpose)}</div></div><span class="pill ${pillCls}">${pillTxt}</span></div>
   <div class="when">${line}${nxt?'<br>'+nxt:''}</div>
@@ -342,6 +366,10 @@ function card(m,s,now){
   ${more}</div>`;
 }
 
+function doneCard(m,now){const ds=medDoses(m.id);const last=ds.length?ds[ds.length-1].t:null;
+  return `<div class="card off"><div class="ch"><div><div class="name">${esc(m.name)}</div><div class="purpose">${esc(m.purpose)}</div></div><span class="pill">Finished</span></div>
+  <div class="when">${last?`Last taken <b>${esc(new Date(last).toLocaleDateString([], {month:'short',day:'numeric'}))} ${esc(tm(new Date(last)))}</b>, ${ds.length} dose${ds.length===1?'':'s'} in all`:'Never taken'}</div>
+  <div class="row"><button data-a="show" data-id="${esc(m.id)}">Make active again</button></div></div>`}
 function btnCls(s){return s.k==='late'?'late':s.k==='limit'?(s.over?'over':'reach'):s.k==='wait'?'wait':''}
 function tookLbl(m){const g=defaultMg(m);return g>0&&m.askMg?'Took '+num(g)+' mg':'Took it'}
 function defaultMg(m){
@@ -369,8 +397,7 @@ async function logDose(m,t,mg,force){
   const body={med:m.id,at:isoLocal(new Date(t)),mg:mg||0,loggedAt:isoLocal(new Date())};
   try{
     await ref.set(body);
-    if(m.pills!=null&&m.pills!==''&&+m.pills>0)await db.collection('meds').doc(m.id).update({pills:+m.pills-1});
-    lastLogged={ref,m,hadPills:m.pills!=null&&m.pills!==''&&+m.pills>0};
+    lastLogged={ref,m};
     toast(`Logged ${m.name}${mg?` (${num(mg)} mg)`:''} at ${when(new Date(t))}`,true);
   }catch(e){showStatus('Could not save that dose ('+(e&&e.code||'error')+'). Please try again.')}
   render();
@@ -379,13 +406,12 @@ async function logDose(m,t,mg,force){
 async function removeDose(id){
   const d=doses.find(x=>x.id===id);if(!d)return;
   try{await db.collection('doses').doc(id).delete();
-    const m=meds.find(x=>x.id===d.med);if(m&&m.pills!=null&&m.pills!=='')await db.collection('meds').doc(m.id).update({pills:+m.pills+1});
   }catch(e){showStatus('Could not remove that dose. Please try again.')}
 }
 
 function toast(msg,undo){$('toastMsg').textContent=msg;$('undoBtn').hidden=!undo;if(!undo)lastLogged=null;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').hidden=true;lastLogged=null},12000)}
-$('undoBtn').onclick=async()=>{if(!lastLogged)return;const {ref,m,hadPills}=lastLogged;lastLogged=null;$('toast').hidden=true;
-  try{await ref.delete();if(hadPills){const cur=meds.find(x=>x.id===m.id);await db.collection('meds').doc(m.id).update({pills:+cur.pills+1})}}catch(e){showStatus('Undo failed. You can remove the dose in the Dose log tab.')}};
+$('undoBtn').onclick=async()=>{if(!lastLogged)return;const {ref}=lastLogged;lastLogged=null;$('toast').hidden=true;
+  try{await ref.delete()}catch(e){showStatus('Undo failed. You can remove the dose in the Dose log tab.')}};
 
 function showStatus(msg){const s=$('status');if(!msg){s.hidden=true;return}s.textContent=msg;s.hidden=false}
 
@@ -407,6 +433,7 @@ document.addEventListener('click',e=>{
   else if(a==='mdel'){const id=b.dataset.id;const mm=meds.find(x=>x.id===id);if(!mm)return;const n=medDoses(id).length;if(b.dataset.sure){deleteMed(id)}else{b.dataset.sure='1';b.textContent=`Tap again to delete ${mm.name}${n?` and its ${n} logged doses`:''}`;b.classList.add('danger')}}
   else if(a==='hide'){db.collection('meds').doc(b.dataset.id).update({active:false})}
   else if(a==='show'){db.collection('meds').doc(b.dataset.id).update({active:true})}
+  else if(a==='refill'){const id=b.dataset.id;setTab('meds');setTimeout(()=>{const el=document.querySelector(`.medit[data-med="${CSS.escape(id)}"]`);if(!el)return;if(el.tagName==='DETAILS')el.open=true;const i=el.querySelector('[data-f="pills"]');el.scrollIntoView({block:'center'});if(i){i.focus();i.select()}},50)}
 });
 
 let dlgMed=null;
@@ -472,9 +499,9 @@ function renderEdit(){
   const list=meds.slice().sort((a,b)=>(a.order??99)-(b.order??99));
   $('medEdit').innerHTML=list.map(m=>{const i=esc(m.id);return `<div class="medit" data-med="${i}">
   <div class="two"><label>Name<input data-f="name" value="${esc(m.name)}"></label><label>What it's for<input data-f="purpose" value="${esc(m.purpose)}"></label></div>
-  <div class="grid3"><label>Hours between doses if no daily max<input data-f="everyH" type="number" step="0.5" min="0" value="${esc(m.everyH)}"></label><label>My pace: hours between doses (optional)<input data-f="myH" type="number" step="0.5" min="0" placeholder="Same as minimum" value="${esc(m.myH||'')}"></label><label>Max doses in 24 h<input data-f="max24" type="number" min="0" value="${esc(m.max24)}"></label><label>Pills left<input data-f="pills" type="number" min="0" value="${esc(m.pills??'')}"></label><label>Acetaminophen per dose (mg)<input data-f="mg" type="number" min="0" value="${esc(m.mg||0)}"></label></div>
+  <div class="grid3"><label>Hours between doses if no daily max<input data-f="everyH" type="number" step="0.5" min="0" value="${esc(m.everyH)}"></label><label>My pace: hours between doses (optional)<input data-f="myH" type="number" step="0.5" min="0" placeholder="Same as minimum" value="${esc(m.myH||'')}"></label><label>Max doses in 24 h<input data-f="max24" type="number" min="0" value="${esc(m.max24)}"></label><label>Pills left now<input data-f="pills" type="number" min="0" value="${esc(hasCount(m)?Math.max(0,pillsLeft(m)):'')}" title="Enter the number in the bottle; doses you log after this are subtracted"><small class="note" style="display:block;font-weight:400;margin-top:4px">Leave blank if the supply isn't limited, such as over-the-counter medicines. Blank means no count and no "Out of pills".</small></label><label>Acetaminophen per dose (mg)<input data-f="mg" type="number" min="0" value="${esc(m.mg||0)}"></label></div>
   <div class="row"><label class="chk"><input type="checkbox" data-f="prn" ${m.prn?'checked':''}>Take as needed</label><label class="chk"><input type="checkbox" data-f="askMg" ${m.askMg?'checked':''}>Amount can change each dose</label></div>
-  <div class="row"><button class="go" style="flex:0 0 auto" data-a="save" data-id="${i}">Save changes</button>${m.active===false?`<button data-a="show" data-id="${i}">Show again</button><span class="note">Hidden from Today and Summary</span>`:`<button data-a="hide" data-id="${i}">Hide</button>`}<button data-a="mdel" data-id="${i}">Delete</button></div></div>`}).join('')||'<p class="note">No medicines yet.</p>';
+  <div class="row"><button class="go" style="flex:0 0 auto" data-a="save" data-id="${i}">Save changes</button>${m.active===false?`<button data-a="show" data-id="${i}">Make active again</button><span class="note">Finished: shown grayed at the bottom of Today</span>`:`<button data-a="hide" data-id="${i}">Mark finished</button>`}<button data-a="mdel" data-id="${i}">Delete</button></div></div>`}).join('')||'<p class="note">No medicines yet.</p>';
 }
 $('medEdit').addEventListener('input',e=>{const el=e.target.closest('.medit');if(el)dirty[el.dataset.med]=1});
 async function deleteMed(id){
@@ -486,8 +513,10 @@ async function deleteMed(id){
 async function saveMed(id){
   const el=document.querySelector(`.medit[data-med="${CSS.escape(id)}"]`);if(!el)return;
   const g=f=>el.querySelector(`[data-f="${f}"]`);
-  const pills=g('pills').value;
-  const body={name:g('name').value.trim()||'Medicine',purpose:g('purpose').value.trim(),everyH:+g('everyH').value||0,max24:+g('max24').value||0,pills:pills===''?null:+pills,mg:+g('mg').value||0,prn:g('prn').checked,askMg:g('askMg').checked,myH:(+g('myH').value>0?+g('myH').value:null)};
+  const pills=g('pills').value;const mm=meds.find(x=>x.id===id)||{};
+  const cur=hasCount(mm)?Math.max(0,pillsLeft(mm)):null,nv=pills===''?null:+pills;
+  const pillPart=nv===null?{pills:null,pillsAt:null}:(nv!==cur||!mm.pillsAt)?{pills:nv,pillsAt:isoLocal(new Date()),...(nv>0?{active:true}:{})}:{};
+  const body={...pillPart,name:g('name').value.trim()||'Medicine',purpose:g('purpose').value.trim(),everyH:+g('everyH').value||0,max24:+g('max24').value||0,mg:+g('mg').value||0,prn:g('prn').checked,askMg:g('askMg').checked,myH:(+g('myH').value>0?+g('myH').value:null)};
   delete dirty[id];try{await db.collection('meds').doc(id).update(body);document.activeElement.blur();toast('Saved '+body.name)}catch(e){showStatus('Could not save. Please try again.')}
 }
 $('addMed').onclick=async()=>{if(!db)return;dirty={};const id='m'+Date.now().toString(36);
@@ -641,6 +670,78 @@ function importUI(box,inc,fname,done,linked){
     box.hidden=true;box.onclick=null;done&&done()};
 }
 async function readJson(f){try{return JSON.parse(await f.text())}catch(e){return null}}
+// ---- CSV import / export: "medicine,M/D/YY h:mm AM/PM[,mg]" ----
+function csvSplit(line){const out=[];let cur='',q=false;for(let i=0;i<line.length;i++){const c=line[i];
+  if(q){if(c==='"'){if(line[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}
+  else if(c==='"')q=true;else if(c===','){out.push(cur);cur=''}else cur+=c}
+  out.push(cur);return out.map(x=>x.trim())}
+function parseWhen(t){
+  t=String(t||'').trim();if(!t)return null;
+  let m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp])?\.?[Mm]?\.?$/);
+  if(m){let y=+m[3];if(y<100)y+=2000;let h=+m[4];const ap=(m[7]||'').toLowerCase();if(ap==='p'&&h<12)h+=12;if(ap==='a'&&h===12)h=0;
+    const d=new Date(y,+m[1]-1,+m[2],h,+m[5],+(m[6]||0));return isNaN(d)?null:d}
+  m=t.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if(m){const d=/[zZ]|[+-]\d{2}:?\d{2}$/.test(t)?new Date(t):new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0));return isNaN(d)?null:d}
+  return null}
+const normName=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;
+  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+function matchMed(raw){
+  const n=normName(raw);if(!n)return null;
+  const cands=Object.entries(data.meds).map(([id,m])=>({id,keys:[normName(id),normName(m.name),normName(String(m.name||'').split(/[^A-Za-z0-9]/)[0])].filter(Boolean)}));
+  for(const c of cands)if(c.keys.includes(n))return c.id;
+  const pre=cands.filter(c=>c.keys.some(k=>Math.min(k.length,n.length)>=4&&(k.startsWith(n)||n.startsWith(k))));if(pre.length===1)return pre[0].id;
+  let best=null,bd=99,tie=false;
+  for(const c of cands)for(const k of c.keys){const dd=lev(n,k.slice(0,Math.max(n.length,k.length)));const lim=Math.max(2,Math.floor(Math.min(n.length,k.length)/4));
+    if(dd<=lim){if(dd<bd){bd=dd;best=c.id;tie=false}else if(dd===bd&&best!==c.id)tie=true}}
+  return tie?null:best}
+const minuteKey=(med,t)=>med+'|'+Math.floor(t/6e4);
+function csvPlan(text){
+  const lines=text.replace(/^﻿/,'').split(/\r\n|\n|\r/).filter(l=>l.trim());
+  const rows=[],bad=[],unknown={},mapped={};
+  lines.forEach((l,i)=>{const c=csvSplit(l);const d=parseWhen(c[1]);
+    if(!d){if(i>0)bad.push(i+1);return}
+    const id=matchMed(c[0]);if(!id){unknown[c[0]]=(unknown[c[0]]||0)+1;return}
+    if(normName(c[0])!==normName(id)&&normName(c[0])!==normName(data.meds[id].name))mapped[c[0]]=id;
+    const mg=c[2]!==undefined&&c[2]!==''&&!isNaN(+c[2])?+c[2]:null;rows.push({id,t:d.getTime(),mg})});
+  // a dose already in the log at the same minute counts as the same dose; repeats in the file are kept as repeats
+  const have={};for(const v of Object.values(data.doses)){const t=new Date(v.at).getTime();if(!isNaN(t)){const k=minuteKey(v.med,t);have[k]=(have[k]||0)+1}}
+  const seen={},add=[];for(const r of rows){const k=minuteKey(r.id,r.t);seen[k]=(seen[k]||0)+1;if(seen[k]>(have[k]||0))add.push(r)}
+  return {rows,add,bad,unknown,mapped}}
+function csvDose(r){const m=data.meds[r.id]||{};return {med:r.id,at:isoLocal(new Date(r.t)),mg:r.mg!=null?r.mg:(+m.mg||0),source:'csv'}}
+$('csvImport').onclick=()=>$('csvFile').click();
+$('csvFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const box=$('csvBox');box.hidden=false;
+  let text='';try{text=await f.text()}catch(err){box.textContent='Could not read that file.';return}
+  const p=csvPlan(text);
+  if(!p.rows.length){box.innerHTML=`<b>${esc(f.name)}</b><br>No doses found. Each line should be a medicine name, then a date and time, such as aspirin,12/6/26 4:30 PM.`;return}
+  const byMed={};for(const r of p.rows)byMed[r.id]=(byMed[r.id]||0)+1;
+  const names=Object.entries(byMed).map(([id,n])=>`${esc(data.meds[id].name)}: ${n}`).join(', ');
+  const maps=Object.entries(p.mapped).map(([raw,id])=>`"${esc(raw)}" → ${esc(data.meds[id].name)}`).join(', ');
+  const unk=Object.entries(p.unknown).map(([raw,n])=>`"${esc(raw)}" (${n})`).join(', ');
+  box.innerHTML=`<b>${esc(f.name)}</b><br>${p.rows.length} doses in the file (${names}).`+
+    (maps?`<br>Matched names: ${maps}.`:'')+
+    (unk?`<br><b style="color:var(--bad)">Skipped, no matching medicine:</b> ${unk}. Add the medicine on the Medicines tab, then import again.`:'')+
+    (p.bad.length?`<br>Skipped ${p.bad.length} line(s) without a readable date (line ${p.bad.slice(0,5).join(', ')}${p.bad.length>5?'…':''}).`:'')+
+    `<br><b>${p.add.length} new</b>, ${p.rows.length-p.add.length} already in your log.`+
+    `<div class="row" style="margin-top:8px">${p.add.length?`<button class="go" style="flex:0 0 auto" data-csv="add">Add ${p.add.length} new dose${p.add.length===1?'':'s'}</button>`:''}<button data-csv="replace">Replace the dose log with the file</button><button class="link" data-csv="cancel">Cancel</button></div>`+
+    `<p class="note" style="margin:6px 0 0">"Replace" removes every dose not in the file, for all medicines, and keeps your medicine settings.</p>`;
+  box.onclick=ev=>{const b=ev.target.closest('button[data-csv]');if(!b)return;const a=b.dataset.csv;
+    if(a==='add'){for(const r of p.add)data.doses['c'+r.t.toString(36)+Math.random().toString(36).slice(2,6)]=csvDose(r);fire('doses');toast(`Added ${p.add.length} doses from ${f.name}`)}
+    else if(a==='replace'){const nd={};for(const r of p.rows)nd['c'+r.t.toString(36)+Math.random().toString(36).slice(2,6)]=csvDose(r);data.doses=nd;fire('doses');toast(`Dose log replaced from ${f.name}`)}
+    box.hidden=true;box.onclick=null}};
+function csvTime(d){const h=d.getHours();return `${d.getMonth()+1}/${d.getDate()}/${String(d.getFullYear()).slice(2)} ${h%12||12}:${String(d.getMinutes()).padStart(2,'0')} ${h<12?'AM':'PM'}`}
+$('csvExport').onclick=async()=>{
+  const order=Object.fromEntries(Object.entries(data.meds).map(([id,m])=>[id,m.order??99]));
+  const rows=Object.values(data.doses).map(v=>({...v,t:new Date(v.at).getTime()})).filter(v=>!isNaN(v.t)&&data.meds[v.med])
+    .sort((a,b)=>(order[a.med]-order[b.med])||String(a.med).localeCompare(b.med)||a.t-b.t);
+  const q=x=>/[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;
+  const text=rows.map(v=>{const m=data.meds[v.med];const def=+m.mg||0;return [q(v.med),csvTime(new Date(v.t))].concat(m.askMg||(+v.mg&&+v.mg!==def)?[String(+v.mg||0)]:[]).join(',')}).join('\r\n')+'\r\n';
+  const d=new Date(),hh=d.getHours();
+  const name=`doses_${isoLocal(d).slice(0,10)}_${String(hh%12||12).padStart(2,'0')}-${String(d.getMinutes()).padStart(2,'0')}-${hh<12?'AM':'PM'}.csv`;
+  if(navigator.maxTouchPoints>1&&typeof navigator.canShare==='function'){
+    try{const file=new File([text],name,{type:'text/csv'});if(navigator.canShare({files:[file]})){await navigator.share({files:[file]});toast('CSV shared');return}}
+    catch(e){if(e&&e.name==='AbortError')return}}
+  const blob=new Blob(['﻿'+text],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast(`Exported ${rows.length} doses to Downloads`)};
 $('openFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;importUI($('replaceBox'),await readJson(f),f.name)};
 let noAsk=false;try{noAsk=localStorage.getItem('medTracker.noAsk')==='1'}catch(e){}
 $('askToggle').checked=!noAsk;

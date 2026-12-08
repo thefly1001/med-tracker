@@ -191,11 +191,11 @@ button.go.over{background:var(--bad);border-color:var(--bad);color:#fff}
   <details id="dataBox" open><summary>Your data on this device</summary>
     <p id="dataStatus" style="margin:0 0 10px"></p>
     <div class="row" style="padding-bottom:10px">
-      <button id="linkFile" hidden>Choose data file</button>
+      <button id="linkFile" hidden>Link a data file (auto-save)</button>
       <button id="newFile" hidden>New data file</button>
       <button id="reconnect" hidden>Reconnect data file</button>
       <button id="saveCopy">Save a backup file</button>
-      <label class="chk" style="cursor:pointer"><span style="text-decoration:underline">Open a data file</span><input type="file" id="openFile" hidden></label>
+      <button id="openBtn">Open a data file</button><input type="file" id="openFile" hidden>
     </div>
     <div class="row" style="padding-bottom:10px">
       <button id="csvImport">Import doses (CSV)</button><input type="file" id="csvFile" hidden>
@@ -204,7 +204,7 @@ button.go.over{background:var(--bad);border-color:var(--bad);color:#fff}
     <div id="csvBox" class="warnbox" hidden></div>
     <div id="replaceBox" class="warnbox" hidden></div>
     <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="askToggle">Ask to load a data file each time I open the page</label>
-    <p class="note">Your log is saved in this browser on this device, and nothing is sent online. Each device keeps its own log, so to move doses between devices, save a backup file on one and open it on the other. On iPhone and iPad, "Save a backup file" opens the Share menu: choose <b>Save to Files</b> and pick a folder such as OneDrive. On a Mac in Safari it goes to Downloads. In Chrome or Edge on a Mac, "Choose data file" links one file, such as <b>med-tracker-data.json</b> in OneDrive: the page loads it each time you open it (one click to allow) and saves every change to it. If the file has doses this device doesn't, the page asks before changing anything.</p>
+    <p class="note">Your log is saved in this browser on this device, and nothing is sent online. Each device keeps its own log, so to move doses between devices, save a backup file on one and open it on the other. On iPhone and iPad, "Save a backup file" opens the Share menu: choose <b>Save to Files</b> and pick a folder such as OneDrive. On a Mac in Safari it goes to Downloads. In Chrome or Edge on a Mac, "Link a data file (auto-save)" links one file, such as <b>med-tracker-data.json</b> in OneDrive: the page loads it each time you open it (one click to allow) and saves every change to it. If the file has doses this device doesn't, the page asks before changing anything.</p>
     <p class="note">The CSV has one dose per line: medicine, then date and time, such as <b>aspirin,12/6/26 4:30 PM</b>. An optional third column holds the mg. Names are matched to your medicines even with small spelling differences, and doses already in the log are skipped.</p>
   </details>
   <p class="note" style="margin-top:18px">This page is a log to help you keep track. Always follow your prescription labels and your care team's instructions.</p>
@@ -623,7 +623,7 @@ function dataStatus(){
   $('newFile').hidden=!canPick||!!fileHandle;
   $('reconnect').hidden=!(fileHandle&&!fileOk);
   $('reconnect').textContent=fileHandle?'Open '+fileHandle.name:'Reconnect data file';
-  if(fileHandle)$('linkFile').textContent='Choose a different data file';
+  if(fileHandle)$('linkFile').textContent='Link a different data file';
 }
 const jsonTypes=[{description:'Tracker data',accept:{'application/json':['.json']}}];
 async function useHandle(h,isNew){
@@ -742,6 +742,7 @@ $('csvExport').onclick=async()=>{
     try{const file=new File([text],name,{type:'text/csv'});if(navigator.canShare({files:[file]})){await navigator.share({files:[file]});toast('CSV shared');return}}
     catch(e){if(e&&e.name==='AbortError')return}}
   const blob=new Blob(['﻿'+text],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast(`Exported ${rows.length} doses to Downloads`)};
+$('openBtn').onclick=()=>$('openFile').click();
 $('openFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;importUI($('replaceBox'),await readJson(f),f.name)};
 let noAsk=false;try{noAsk=localStorage.getItem('medTracker.noAsk')==='1'}catch(e){}
 $('askToggle').checked=!noAsk;

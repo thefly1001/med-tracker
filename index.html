@@ -237,9 +237,12 @@ const inputVal=d=>isoLocal(d).slice(0,16);
 const short=m=>(m.name||'').split(/[-\s]/)[0];
 
 function medDoses(id){return doses.filter(d=>d.med===id)}
-function hasCount(m){return m.pills!=null&&m.pills!==''&&!isNaN(+m.pills)}
+function hasCount(m){return m.pills!=null&&m.pills!==''&&!isNaN(+m.pills)&&!!m.pillsAt&&!isNaN(new Date(m.pillsAt))}
+function needsDate(m){return m.pills!=null&&m.pills!==''&&!isNaN(+m.pills)&&!hasCount(m)}
+function usedSince(m){const t0=new Date(m.pillsAt).getTime();return medDoses(m.id).filter(d=>d.t>t0).length}
+const shortWhen=d=>d.toLocaleDateString([], {month:'short',day:'numeric'})+' '+tm(d);
 function isOut(m){return m.active!==false&&hasCount(m)&&pillsLeft(m)<=0}
-function pillsLeft(m){if(!hasCount(m))return null;if(!m.pillsAt)return +m.pills;const t0=new Date(m.pillsAt).getTime();return +m.pills-medDoses(m.id).filter(d=>d.t>t0).length}
+function pillsLeft(m){if(!hasCount(m))return null;return +m.pills-usedSince(m)}
 function apapWindow(now,extra){const from=now-24*H;let list=doses.filter(d=>d.t>from&&d.t<=now&&d.mg>0);if(extra)list=list.concat(extra);return list}
 
 function gapH(m){return +m.max24>0?24/m.max24:(+m.everyH||0)}
@@ -342,7 +345,8 @@ function card(m,s,now){
   const dots=max?`<span class="dots">${Array.from({length:Math.max(max,n)},(_,i)=>`<i class="${i<n?(i>=max?'x':'on'):''}"></i>`).join('')}</span>`:'';
   const mgDefault=defaultMg(m);
   const facts=[`${n}${max?' of '+max:''} in 24 h ${dots}`];
-  if(hasCount(m)){const pl=pillsLeft(m);facts.push(`${Math.max(0,pl)} pills left`)}
+  if(hasCount(m)){const u=usedSince(m);facts.push(`<b>${Math.max(0,+m.pills-u)} pills left</b> (${esc(+m.pills)} on ${esc(shortWhen(new Date(m.pillsAt)))}, ${u} taken since)`)}
+  else if(needsDate(m))facts.push('Pill count needs a date: set it on the Medicines tab');
   if(mgDefault>0)facts.push(`${num(mgDefault)} mg acetaminophen`);
   const g=gapH(m);facts.push(+m.myH>g?`your pace: every ${fh(m.myH)} h (minimum ${fh(g)} h)${m.prn?', as needed':''}`:`every ${fh(g)} h${m.prn?', as needed':''}`);
   const o=open[m.id], p=pending[m.id];
@@ -433,7 +437,7 @@ document.addEventListener('click',e=>{
   else if(a==='mdel'){const id=b.dataset.id;const mm=meds.find(x=>x.id===id);if(!mm)return;const n=medDoses(id).length;if(b.dataset.sure){deleteMed(id)}else{b.dataset.sure='1';b.textContent=`Tap again to delete ${mm.name}${n?` and its ${n} logged doses`:''}`;b.classList.add('danger')}}
   else if(a==='hide'){db.collection('meds').doc(b.dataset.id).update({active:false})}
   else if(a==='show'){db.collection('meds').doc(b.dataset.id).update({active:true})}
-  else if(a==='refill'){const id=b.dataset.id;setTab('meds');setTimeout(()=>{const el=document.querySelector(`.medit[data-med="${CSS.escape(id)}"]`);if(!el)return;if(el.tagName==='DETAILS')el.open=true;const i=el.querySelector('[data-f="pills"]');el.scrollIntoView({block:'center'});if(i){i.focus();i.select()}},50)}
+  else if(a==='refill'){const id=b.dataset.id;setTab('meds');setTimeout(()=>{const el=document.querySelector(`.medit[data-med="${CSS.escape(id)}"]`);if(!el)return;if(el.tagName==='DETAILS')el.open=true;const i=el.querySelector('[data-f="pills"]'),a2=el.querySelector('[data-f="pillsAt"]');if(a2)a2.value=inputVal(new Date());el.scrollIntoView({block:'center'});if(i){i.focus();i.select()}},50)}
 });
 
 let dlgMed=null;
@@ -499,23 +503,32 @@ function renderEdit(){
   const list=meds.slice().sort((a,b)=>(a.order??99)-(b.order??99));
   $('medEdit').innerHTML=list.map(m=>{const i=esc(m.id);return `<div class="medit" data-med="${i}">
   <div class="two"><label>Name<input data-f="name" value="${esc(m.name)}"></label><label>What it's for<input data-f="purpose" value="${esc(m.purpose)}"></label></div>
-  <div class="grid3"><label>Hours between doses if no daily max<input data-f="everyH" type="number" step="0.5" min="0" value="${esc(m.everyH)}"></label><label>My pace: hours between doses (optional)<input data-f="myH" type="number" step="0.5" min="0" placeholder="Same as minimum" value="${esc(m.myH||'')}"></label><label>Max doses in 24 h<input data-f="max24" type="number" min="0" value="${esc(m.max24)}"></label><label>Pills left now<input data-f="pills" type="number" min="0" value="${esc(hasCount(m)?Math.max(0,pillsLeft(m)):'')}" title="Enter the number in the bottle; doses you log after this are subtracted"><small class="note" style="display:block;font-weight:400;margin-top:4px">Leave blank if the supply isn't limited, such as over-the-counter medicines. Blank means no count and no "Out of pills".</small></label><label>Acetaminophen per dose (mg)<input data-f="mg" type="number" min="0" value="${esc(m.mg||0)}"></label></div>
+  <div class="grid3"><label>Hours between doses if no daily max<input data-f="everyH" type="number" step="0.5" min="0" value="${esc(m.everyH)}"></label><label>My pace: hours between doses (optional)<input data-f="myH" type="number" step="0.5" min="0" placeholder="Same as minimum" value="${esc(m.myH||'')}"></label><label>Max doses in 24 h<input data-f="max24" type="number" min="0" value="${esc(m.max24)}"></label><label>Pills in the bottle<input data-f="pills" type="number" min="0" value="${esc(m.pills??'')}"></label><label>Counted or filled on<input data-f="pillsAt" type="datetime-local" value="${esc(m.pillsAt&&!isNaN(new Date(m.pillsAt))?inputVal(new Date(m.pillsAt)):'')}"></label><p class="note pillmath" style="grid-column:1/-1;margin:0">${pillMath(m)}</p><label>Acetaminophen per dose (mg)<input data-f="mg" type="number" min="0" value="${esc(m.mg||0)}"></label></div>
   <div class="row"><label class="chk"><input type="checkbox" data-f="prn" ${m.prn?'checked':''}>Take as needed</label><label class="chk"><input type="checkbox" data-f="askMg" ${m.askMg?'checked':''}>Amount can change each dose</label></div>
   <div class="row"><button class="go" style="flex:0 0 auto" data-a="save" data-id="${i}">Save changes</button>${m.active===false?`<button data-a="show" data-id="${i}">Make active again</button><span class="note">Finished: shown grayed at the bottom of Today</span>`:`<button data-a="hide" data-id="${i}">Mark finished</button>`}<button data-a="mdel" data-id="${i}">Delete</button></div></div>`}).join('')||'<p class="note">No medicines yet.</p>';
 }
-$('medEdit').addEventListener('input',e=>{const el=e.target.closest('.medit');if(el)dirty[el.dataset.med]=1});
+$('medEdit').addEventListener('input',e=>{const el=e.target.closest('.medit');if(!el)return;dirty[el.dataset.med]=1;
+  if(e.target.dataset.f==='pills'||e.target.dataset.f==='pillsAt'){const m=meds.find(x=>x.id===el.dataset.med);const pm=el.querySelector('.pillmath');const at=el.querySelector('[data-f="pillsAt"]');
+    if(e.target.dataset.f==='pills'&&e.target.value!==''&&!at.value)at.value=inputVal(new Date());
+    if(m&&pm)pm.innerHTML=pillMath(m,el.querySelector('[data-f="pills"]').value,at.value?new Date(at.value).toISOString():'')}});
 async function deleteMed(id){
   const mm=meds.find(x=>x.id===id);delete dirty[id];
   try{for(const d of medDoses(id))await db.collection('doses').doc(d.id).delete();await db.collection('meds').doc(id).delete();toast('Deleted '+(mm?mm.name:'medicine'))}catch(e){showStatus('Could not delete that medicine.')}
   renderEdit();
 }
 
+function pillMath(m,pills,at){pills=pills===undefined?m.pills:pills;at=at===undefined?m.pillsAt:at;
+  const base='Leave the count blank if the supply isn\'t limited, such as over-the-counter medicines. Doses logged after the date are subtracted, so to refill, enter the new count and when you filled it.';
+  if(pills==null||pills===''||isNaN(+pills))return base;
+  if(!at||isNaN(new Date(at)))return '<b>Add the date you counted or filled it.</b> '+base;
+  const u=usedSince({...m,pillsAt:at});return `<b>${Math.max(0,+pills-u)} left now</b>: ${+pills} on ${esc(shortWhen(new Date(at)))}, minus ${u} dose${u===1?'':'s'} logged since. `+base}
 async function saveMed(id){
   const el=document.querySelector(`.medit[data-med="${CSS.escape(id)}"]`);if(!el)return;
   const g=f=>el.querySelector(`[data-f="${f}"]`);
-  const pills=g('pills').value;const mm=meds.find(x=>x.id===id)||{};
-  const cur=hasCount(mm)?Math.max(0,pillsLeft(mm)):null,nv=pills===''?null:+pills;
-  const pillPart=nv===null?{pills:null,pillsAt:null}:(nv!==cur||!mm.pillsAt)?{pills:nv,pillsAt:isoLocal(new Date()),...(nv>0?{active:true}:{})}:{};
+  const pills=g('pills').value,atv=g('pillsAt').value;const mm=meds.find(x=>x.id===id)||{};
+  const nv=pills===''?null:+pills;const at=atv?isoLocal(new Date(atv)):(nv===null?null:isoLocal(new Date()));
+  const changed=nv!==(mm.pills??null)||at!==(mm.pillsAt??null);
+  const pillPart=nv===null?{pills:null,pillsAt:null}:changed?{pills:nv,pillsAt:at,...(nv>0?{active:true}:{})}:{};
   const body={...pillPart,name:g('name').value.trim()||'Medicine',purpose:g('purpose').value.trim(),everyH:+g('everyH').value||0,max24:+g('max24').value||0,mg:+g('mg').value||0,prn:g('prn').checked,askMg:g('askMg').checked,myH:(+g('myH').value>0?+g('myH').value:null)};
   delete dirty[id];try{await db.collection('meds').doc(id).update(body);document.activeElement.blur();toast('Saved '+body.name)}catch(e){showStatus('Could not save. Please try again.')}
 }
